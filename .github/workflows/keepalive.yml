@@ -1,0 +1,26 @@
+name: Keepalive Workflow
+
+on:
+  schedule:
+    # 毎週日曜日の日本時間午前9時（UTC 0:00）に自動実行
+    - cron: '0 0 * * 0'
+  workflow_dispatch: # 手動実行ボタン
+
+jobs:
+  keepalive:
+    name: Keep GitHub Actions Alive
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Keepalive by empty commit
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main || true
+          git commit --allow-empty -m "chore: keepalive GitHub Actions [skip ci]"
+          git push origin HEAD:main
