@@ -1,0 +1,67 @@
+name: VOAT LINE High-Res Schedule Image Updater
+
+on:
+  schedule:
+    # 毎週日曜 08:00 JST (土曜 23:00 UTC): GitHub Actions遅延を見込んで前倒し生成（日曜12:00事前点検向け）
+    - cron: '0 23 * * 6'
+    # 毎週月曜 07:00 JST (日曜 22:00 UTC): GitHub Actions遅延を見込んで前倒し生成（月曜12:00本番配信向け）
+    - cron: '0 22 * * 0'
+  workflow_dispatch:
+    inputs:
+      next_day:
+        description: '翌日基準で生成するか (日曜テスト時は true)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: line-schedule-image
+  cancel-in-progress: true
+
+jobs:
+  update-schedule-image:
+    # 隈元先生専用リポジトリでのみ実行（他講師リポジトリへ誤配信されても完全に抑止）
+    if: github.repository == 'besideyukikumamoto/voatreservation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Japanese fonts for crisp rendering
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Create service-account.json
+        run: echo '${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}' > service-account.json
+
+      - name: Generate and Upload High-Res Schedule Image
+        run: |
+          DOW=$(TZ=Asia/Tokyo date +%u)
+          if [ "$DOW" = "7" ] || [ "${{ github.event.inputs.next_day }}" = "true" ]; then
+            echo "📅 日曜または翌日指定のため、翌月曜配信用の高精細画像を生成します..."
+            node src/generateScheduleImage.js --next-day
+          else
+            echo "📅 当日配信用の最新高精細画像を生成します..."
+            node src/generateScheduleImage.js
+          fi
+        env:
+          TZ: Asia/Tokyo
+          GOOGLE_APPLICATION_CREDENTIALS: ./service-account.json
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
